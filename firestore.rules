@@ -1,0 +1,198 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Entity Validators
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'autoPlay', 'defaultServer', 'dataSaver', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'autoPlay', 'defaultServer', 'dataSaver', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.autoPlay is bool
+        && data.defaultServer is string && data.defaultServer.size() <= 60
+        && data.dataSaver is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll(['userId', 'slug', 'title', 'poster', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'slug', 'title', 'poster', 'type', 'status', 'rating', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.slug)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.poster is string && data.poster.size() <= 600
+        && (!('type' in data) || (data.type is string && data.type.size() <= 40))
+        && (!('status' in data) || (data.status is string && data.status.size() <= 40))
+        && (!('rating' in data) || (data.rating is string && data.rating.size() <= 20))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidHistory(data, userId) {
+      return data.keys().hasAll(['userId', 'seriesSlug', 'seriesTitle', 'episodeTitle', 'episodeUrl', 'progressPct', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'seriesSlug', 'seriesTitle', 'episodeTitle', 'episodeNumber', 'episodeUrl', 'poster', 'progressPct', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.seriesSlug)
+        && data.seriesTitle is string && data.seriesTitle.size() >= 1 && data.seriesTitle.size() <= 200
+        && data.episodeTitle is string && data.episodeTitle.size() >= 1 && data.episodeTitle.size() <= 240
+        && (!('episodeNumber' in data) || (data.episodeNumber is string && data.episodeNumber.size() <= 40))
+        && data.episodeUrl is string && data.episodeUrl.size() >= 1 && data.episodeUrl.size() <= 600
+        && (!('poster' in data) || (data.poster is string && data.poster.size() <= 600))
+        && data.progressPct is number && data.progressPct >= 0 && data.progressPct <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.keys().hasAll(['userId', 'slug', 'title', 'day', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'slug', 'title', 'day', 'time', 'poster', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.slug)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.day is string && data.day.size() >= 1 && data.day.size() <= 30
+        && (!('time' in data) || (data.time is string && data.time.size() <= 40))
+        && (!('poster' in data) || (data.poster is string && data.poster.size() <= 600))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGlobalChat(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'text', 'room', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorAvatar', 'text', 'seriesSlug', 'seriesTitle', 'room', 'createdAt'])
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 500))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && (!('seriesSlug' in data) || (data.seriesSlug is string && data.seriesSlug.size() <= 128))
+        && (!('seriesTitle' in data) || (data.seriesTitle is string && data.seriesTitle.size() <= 200))
+        && data.room == 'global'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSeriesComment(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'seriesSlug', 'text', 'visibility', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorAvatar', 'seriesSlug', 'episodeNumber', 'text', 'visibility', 'createdAt'])
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 500))
+        && isValidId(data.seriesSlug)
+        && (!('episodeNumber' in data) || (data.episodeNumber is string && data.episodeNumber.size() <= 40))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 800
+        && data.visibility == 'public'
+        && data.createdAt is timestamp;
+    }
+
+    // Users & Private Subcollections (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'autoPlay', 'defaultServer', 'dataSaver', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId)
+          && isValidBookmark(incoming(), userId)
+          && incoming().slug == bookmarkId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+      }
+
+      match /history/{historyId} {
+        allow get: if isValidId(userId) && isValidId(historyId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(historyId) && isOwner(userId)
+          && isValidHistory(incoming(), userId)
+          && incoming().seriesSlug == historyId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(historyId) && isOwner(userId)
+          && isValidHistory(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().seriesSlug == existing().seriesSlug
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['seriesTitle', 'episodeTitle', 'episodeNumber', 'episodeUrl', 'poster', 'progressPct', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(historyId) && isOwner(userId);
+      }
+
+      match /reminders/{reminderId} {
+        allow get: if isValidId(userId) && isValidId(reminderId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(reminderId) && isOwner(userId)
+          && isValidReminder(incoming(), userId)
+          && incoming().slug == reminderId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(reminderId) && isOwner(userId);
+      }
+    }
+
+    // Global Chat (Public read for global room, authenticated write)
+    match /globalChat/{messageId} {
+      allow get: if isValidId(messageId) && existing().room == 'global';
+      allow list: if existing().room == 'global';
+      allow create: if isValidId(messageId) && isSignedIn()
+        && isValidGlobalChat(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isSignedIn() && existing().authorId == request.auth.uid;
+    }
+
+    // Series Comments (Public read, authenticated write)
+    match /seriesComments/{commentId} {
+      allow get: if isValidId(commentId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isValidId(commentId) && isSignedIn()
+        && isValidSeriesComment(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(commentId) && isSignedIn() && existing().authorId == request.auth.uid;
+    }
+  }
+}
